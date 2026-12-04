@@ -10,7 +10,7 @@ from collections import deque
 
 import cv2
 
-from .config import Config
+from .config import Config, apply_bar_preset
 from .core.tracker import acquire
 from .display import draw_overlay
 from .io.report import write_csv, write_jumps_csv
@@ -24,6 +24,8 @@ def build_parser():
     ap.add_argument("--out-dir", default="out", help="where the CSV and annotated video go")
     ap.add_argument("--mode", choices=["reps", "jump"], default="reps",
                     help="reps: barbell lifts (squat/bench/deadlift); jump: countermovement / loaded jumps")
+    ap.add_argument("--bar", choices=["barbell", "trap"], default="barbell",
+                    help="trap: bar held in the hands (trap/hex bar) - looser free-fall + stillness tests for jump mode")
     ap.add_argument("--no-video", action="store_true", help="skip writing the annotated video")
     ap.add_argument("--show", action="store_true", help="show a live window (needs a display)")
     ap.add_argument("--config", help="JSON file with threshold overrides")
@@ -37,6 +39,7 @@ def build_parser():
 
 def config_from_args(a) -> Config:
     cfg = Config.from_json(a.config) if a.config else Config()
+    apply_bar_preset(cfg, a.bar)
     for f in dataclasses.fields(Config):
         v = getattr(a, f.name)
         if v is not None:
@@ -46,7 +49,8 @@ def config_from_args(a) -> Config:
 
 def _jump_line(j) -> str:
     return (f"jump {j.number}: rise {j.rise_cm:.0f} cm  peak {j.peak_vel:.2f} m/s  "
-            f"push mean {j.mean_prop_vel:.2f} m/s  dip {j.depth_cm:.0f} cm")
+            f"push mean {j.mean_prop_vel:.2f} m/s  dip {j.depth_cm:.0f} cm  vel-height {j.vel_height_cm:.0f} cm"
+            + ("  [from rest: rise measured from start position]" if j.from_rest else ""))
 
 
 def run(a) -> int:

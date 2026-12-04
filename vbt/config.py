@@ -26,6 +26,8 @@ class Config:
     min_jump_cm: float = 8.0         # reject apexes less than this above the standing level
     jump_fit_s: float = 0.12         # half-width of the free-fall (parabola) fit around the apex
     jump_fit_tol_cm: float = 1.5     # max RMS misfit of that fit => "really in free fall"
+    jump_curv_tol: float = 0.35      # free-fall check: fitted curvature must be within this fraction of g
+    jump_alt_peak_vel: float = 0.0   # >0: an apex that fails the free-fall test still counts if peak velocity >= this (m/s)
     jump_smooth_s: float = 0.12      # smoothing for jump velocities (shorter: jumps are fast)
     still_cm: float = 1.5            # bar height varies less than this over 0.25 s => standing still
 
@@ -50,3 +52,17 @@ class Config:
 
     def to_dict(self) -> dict:
         return asdict(self)
+
+
+# Settings for a bar held in the hands (trap/hex bar): shallower dip, bar sways and lags the body in flight,
+# so the free-fall test is looser; hang sway makes "standing still" looser too.
+BAR_PRESETS = {
+    "barbell": {},
+    "trap": dict(min_jump_cm=5.0, jump_fit_tol_cm=2.0, jump_curv_tol=0.4, jump_alt_peak_vel=1.5, still_cm=2.0, turn_cm=2.5),
+}
+
+
+def apply_bar_preset(cfg: "Config", bar: str) -> "Config":
+    for k, v in BAR_PRESETS[bar].items():
+        setattr(cfg, k, v)
+    return cfg

@@ -77,6 +77,24 @@ curvature ≈ −g fits), so squat reps, re-racks and bounces are rejected. Thre
   Options: wear/hold a plate, or add body-pose tracking (a next step).
 * Use 60 fps or better for jumps (240 fps slo-mo is even better); film from the side, whole jump in frame.
 
+### Trap (hex) bar jumps: `--bar trap`
+```bash
+python -m vbt trapbar_jumps.mp4 --mode jump --bar trap
+```
+A bar held in the hands behaves differently from a bar on the back, so the preset changes: shallower dips are accepted
+(`min_jump_cm` 5), the free-fall test is looser because the bar sways/lags in your hands (tolerance 2 cm / 0.4 g),
+"standing still" is judged on a heavily smoothed signal (hang sway no longer hides the standing level), and an apex that
+fails the free-fall test still counts if the bar reaches ≥1.5 m/s (`jump_alt_peak_vel`). Every jump also has to move
+fast enough for its rise (≈√(2g·height)), which rejects the slow post-landing "recovery tops".
+* **Dead-stop jumps** (bar starts resting on the floor, no standing period): rise is measured **from the starting position**,
+  so it includes the pull (≈ 20–30 cm extra) and is flagged `from_rest` in the console/CSV/display. For these, use the
+  **`vel_height_cm`** column (peak²/2g), which in simulation ran ~3–6 cm above true flight height, versus ~25+ cm too high for "rise".
+* Measured on simulated trap-bar trajectories (`python tools/jump_eval_trap.py`, 12 sets × 3 jumps per row, 3 mm noise):
+  with ≤1.2 cm of bar sway, **12/12 sets correct at 60 and 120 fps for both dip and dead-stop starts**, rise error ≤0.6 cm
+  (mean abs). With 2 cm of violent sway only 5–8 of 12 sets are fully right. The sway model is my invention (a sinusoid), not
+  measured from real trap-bar footage, so real behaviour may differ either way. An end-to-end rendered dead-stop clip found 3/3 jumps.
+* Trap-bar deadlift **reps** (not jumps) already work in the normal rep mode (`python -m vbt clip.mp4`).
+
 Measured (synthetic, `python tools/run_benchmark.py --jumps 8 --videos videos`; 8 videos × 3 jumps, 30/60/120 fps, noise, yaw, clutter):
 jump count correct on **8/8 sets**; rise bias −0.13 cm, MAE 0.54 cm, worst 1.9 cm; peak velocity MAE 0.073 m/s
 (worst 0.30); mean push velocity bias +0.13 m/s (MAE 0.13, worst 0.35 – the "push ends" point is blurry at 30 fps);

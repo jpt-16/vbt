@@ -34,6 +34,8 @@ class Jump:
     peak_vel: float
     mean_prop_vel: float
     depth_cm: float
+    vel_height_cm: float = 0.0  # peak_vel^2 / 2g: takeoff-velocity height; runs ~3-6 cm above true flight height
+    from_rest: bool = False   # no standing period / dip found: rise is measured from where the bar started
 
     def as_dict(self) -> dict:
         return asdict(self)
@@ -103,15 +105,16 @@ class JumpDetector:
             return self._rej(ta0, "too few samples around apex")
         tau = tu[w] - ta0
         free = np.polyfit(tau, yu[w], 2)
-        if abs(2 * free[0] + G) > 0.35 * G:
-            return self._rej(ta0, "not free fall")
         A = np.column_stack([np.ones_like(tau), tau])
         (c, b), *_ = np.linalg.lstsq(A, yu[w] + 0.5 * G * tau ** 2, rcond=None)
         rms = float(np.sqrt(np.mean((c + b * tau - 0.5 * G * tau ** 2 - yu[w]) ** 2)))
-        if rms > cfg.jump_fit_tol_cm / 100:
+        free_fall = abs(2 * free[0] + G) <= cfg.jump_curv_tol * G and rms <= cfg.jump_fit_tol_cm / 100
+        if not free_fall and cfg.jump_alt_peak_vel <= 0:
             return self._rej(ta0, "not free fall")
-        t_apex = ta0 + b / G
-        y_apex = c + b * b / (2 * G)
+        if free_fall:
+            t_apex, y_apex = ta0 + b / G, c + b * b / (2 * G)
+        else:                                    # swaying bar: take the highest sample, decide on peak velocity below
+            k = int(np.argmax(yu[w])); t_apex, y_apex = tu[w][k], yu[w][k]
         # 2) smoothed kinematics before the apex
         ys, vs = savgol(yu, odd_window(cfg.jump_smooth_s, dt), 3, dt)
         acc = np.gradient(vs, dt)
@@ -120,27 +123,37 @@ class JumpDetector:
         if ia - lo < 5:
             return self._rej(ta0, "too little data")
         ib = lo + int(np.argmin(ys[lo:ia]))                 # lowest point (countermovement bottom)
-        # standing level = last still period before the bottom
+        # standing level = last still period before the bottom. Judged on a heavily smoothed copy (a hanging
+        # bar sways at 2-4 Hz) and taken as the median height, so sway does not hide or bias it.
+        slow = savgol(yu, odd_window(0.5, dt), 2, dt)[0]
         base = None
-        n = max(int(round(0.25 / dt)), 3)
-        for k in range(ib, n - 1, -1):          # still = smoothed height varies < still_cm over 0.25 s
-            seg_ = ys[k - n:k]
-            if np.ptp(seg_) <= cfg.still_cm / 100:
-                base = float(np.median(seg_)); break
+        n = max(int(round(0.3 / dt)), 3)
+        for k in range(ib, n - 1, -1):          # still = slow height varies < still_cm over 0.3 s
+            if np.ptp(slow[k - n:k]) <= cfg.still_cm / 100:
+                base = float(np.median(yu[k - n:k])); break
+        from_rest = base is None or base - ys[ib] < 0.02     # started at rest at the bottom (dead-stop / squat jump)
         if base is None or base < ys[ib]:
-            base = float(ys[ib])        # no standing period seen (e.g. squat jump from the bottom)
+            base = float(ys[ib])
         rise = y_apex - base
         if rise * 100 < cfg.min_jump_cm:
             return self._rej(ta0, "rise too small")
         ip = ib + int(np.argmax(vs[ib:ia + 1]))
         peak = float(vs[ip])
+        # physical consistency: to rise that far above the start (minus up to ~10 cm of heel rise) the bar needs
+        # roughly sqrt(2 g h) of upward speed; slow recovery tops after a landing do not have it
+        need = 0.7 * float(np.sqrt(2 * G * max(rise - 0.10, 0.02)))
+        if peak < need:
+            return self._rej(ta0, "too slow for that rise")
+        if not free_fall and peak < cfg.jump_alt_peak_vel:
+            return self._rej(ta0, "not free fall")
         s = ip
         while s > ib and vs[s - 1] >= cfg.conc_vel_floor: s -= 1
         e = ip
         while e < ia and acc[e] > -0.9 * G: e += 1          # push ends when acceleration reaches ~ -g
         dur = tu[e] - tu[s]
         mean_v = (ys[e] - ys[s]) / dur if dur > 0 else 0.0
-        j = Jump(len(self.jumps) + 1, float(t_apex), rise * 100, peak, float(mean_v), float((base - ys[ib]) * 100))
+        j = Jump(len(self.jumps) + 1, float(t_apex), rise * 100, peak, float(mean_v), float((base - ys[ib]) * 100),
+                 100 * peak * peak / (2 * G), from_rest)
         self.jumps.append(j)
         return [j]
 

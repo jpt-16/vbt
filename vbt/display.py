@@ -85,7 +85,8 @@ def _jump_panel(frame, jumps, t, k, show_secs, max_prev):
     y += int(36 * k)
     _text(frame, f"push mean {j.mean_prop_vel:.2f} m/s", (x0, y), 0.9 * k)
     y += int(36 * k)
-    _text(frame, f"dip depth {j.depth_cm:.0f} cm", (x0, y), 0.9 * k)
+    _text(frame, "from rest" if j.from_rest else f"dip depth {j.depth_cm:.0f} cm", (x0, y), 0.9 * k,
+          AMBER if j.from_rest else WHITE)
     y += int(40 * k)
     if n_prev:
         cv2.line(frame, (x0, y - int(18 * k)), (x0 + pw - int(40 * k), y - int(18 * k)), GREY, 1)

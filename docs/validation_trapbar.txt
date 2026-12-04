@@ -1,0 +1,25 @@
+case                   fps   preset | counts ok | rise err cm (bias, MAE, max) | peak vel MAE | push vel bias
+dip sway  0.4cm   60  barbell |  12/12    | +0.03  0.22  0.56        | 0.061        | +0.108
+dip sway  0.4cm   60     trap |  12/12    | +0.06  0.22  0.56        | 0.061        | +0.108
+dip sway  0.4cm  120  barbell |  12/12    | +0.04  0.17  0.47        | 0.042        | +0.048
+dip sway  0.4cm  120     trap |  12/12    | +0.06  0.18  0.52        | 0.042        | +0.048
+dip sway  1.2cm   60  barbell |  12/12    | +0.01  0.59  1.22        | 0.063        | +0.069
+dip sway  1.2cm   60     trap |  12/12    | +0.01  0.56  1.22        | 0.063        | +0.069
+dip sway  1.2cm  120  barbell |  11/12    | +0.09  0.54  1.14        | 0.040        | +0.008
+dip sway  1.2cm  120     trap |  12/12    | +0.02  0.52  1.14        | 0.040        | +0.013
+dip sway  2.0cm   60  barbell |   0/12    | +0.00  0.00  0.00        | 0.000        | +0.000
+dip sway  2.0cm   60     trap |   7/12    | +0.37  0.60  1.16        | 0.074        | +0.066
+dip sway  2.0cm  120  barbell |   3/12    | +9.83 14.94 23.13        | 0.436        | -0.219
+dip sway  2.0cm  120     trap |   5/12    | +0.50  0.76  1.56        | 0.040        | -0.008
+dead-stop sway  0.4cm   60  barbell |  12/12    | -0.07  0.21  0.55        | 0.061        | +0.108
+dead-stop sway  0.4cm   60     trap |  12/12    | -0.07  0.21  0.55        | 0.061        | +0.108
+dead-stop sway  0.4cm  120  barbell |  12/12    | -0.06  0.16  0.41        | 0.042        | +0.048
+dead-stop sway  0.4cm  120     trap |  12/12    | -0.06  0.15  0.41        | 0.042        | +0.048
+dead-stop sway  1.2cm   60  barbell |  12/12    | -0.33  0.58  1.18        | 0.063        | +0.069
+dead-stop sway  1.2cm   60     trap |  12/12    | -0.34  0.57  1.18        | 0.063        | +0.069
+dead-stop sway  1.2cm  120  barbell |  11/12    | -0.25  0.47  0.92        | 0.040        | +0.010
+dead-stop sway  1.2cm  120     trap |  12/12    | -0.31  0.51  1.07        | 0.040        | +0.015
+dead-stop sway  2.0cm   60  barbell |   0/12    | +0.00  0.00  0.00        | 0.000        | +0.000
+dead-stop sway  2.0cm   60     trap |   7/12    | +0.28  0.80  1.83        | 0.081        | +0.051
+dead-stop sway  2.0cm  120  barbell |   2/12    | +2.21  2.21  2.91        | 0.053        | -0.004
+dead-stop sway  2.0cm  120     trap |   8/12    | -0.13  0.58  1.71        | 0.048        | +0.007
