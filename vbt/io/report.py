@@ -1,0 +1,19 @@
+from __future__ import annotations
+
+import csv
+
+FIELDS = ["rep", "t_start_s", "t_end_s", "mean_vel_mps", "peak_vel_mps", "rom_cm", "vel_loss_pct"]
+
+
+def write_csv(path: str, reps) -> None:
+    with open(path, "w", newline="") as f:
+        w = csv.writer(f)
+        w.writerow(FIELDS)
+        for r in reps:
+            w.writerow([r.number, f"{r.t_start:.3f}", f"{r.t_end:.3f}", f"{r.mean_vel:.3f}",
+                        f"{r.peak_vel:.3f}", f"{r.rom_cm:.1f}", f"{r.vel_loss_pct:.1f}"])
+
+
+def read_csv(path: str) -> list[dict]:
+    with open(path) as f:
+        return [{k: float(v) for k, v in row.items() if v != ""} for row in csv.DictReader(f)]
