@@ -130,22 +130,22 @@ def grow_circle(gray: np.ndarray, x: float, y: float, r: float, min_score: float
 
 
 # --------------------------------------------------------------------------- acquisition
-def _rim_motion(std_img: np.ndarray, x: float, y: float, r: float, n: int = 48) -> float:
-    """Mean temporal std along a circle's rim, relative to the whole-frame median (noise floor)."""
-    h, w = std_img.shape
+def _rim_motion(diff_img: np.ndarray, x: float, y: float, r: float, n: int = 48) -> float:
+    """Mean |frame - background| along a circle's rim, relative to the frame's median difference."""
+    h, w = diff_img.shape
     th = np.linspace(0, 2 * np.pi, n, endpoint=False)
     xs = np.clip((x + r * np.cos(th)).astype(int), 0, w - 1)
     ys = np.clip((y + r * np.sin(th)).astype(int), 0, h - 1)
-    return float(std_img[ys, xs].mean() / (np.median(std_img) + 1.0))
+    return float(diff_img[ys, xs].mean() / (np.median(diff_img) + 1.0))
 
 
 def acquire(grays: list[np.ndarray], min_score: float = 0.45, work_width: int = 640,
             min_motion: float = 3.0):
     """Pick the barbell plate out of sampled frames spread over the whole clip.
 
-    Static look-alikes (clock, stored plates, rack holes) do not change over time, so the pixels along
-    their rim have almost no temporal variation. The plate moves, so its rim pixels vary a lot between
-    frames. Among moving round things the one with the most consistent size and best rim support wins.
+    Static look-alikes (clock, stored plates, rack holes) look like the temporal-median background in
+    every frame, so the pixels along their rim show no difference from it. The plate moves, so where it
+    is in a given frame it differs strongly from the background there. Among moving round things the one with the most consistent size and best rim support wins.
     Returns (x, y, r, frame_idx) in full-resolution pixels, or None.
     """
     H, W = grays[0].shape
@@ -153,14 +153,15 @@ def acquire(grays: list[np.ndarray], min_score: float = 0.45, work_width: int = 
     smalls = [cv2.resize(g, None, fx=f, fy=f, interpolation=cv2.INTER_AREA) if f < 1 else g for g in grays]
     # normalise global brightness per frame so lighting flicker is not mistaken for motion
     stack = np.stack([s.astype(np.float32) / (s.mean() + 1e-3) for s in smalls]) * 128.0
-    std_img = cv2.GaussianBlur(stack.std(axis=0), (5, 5), 1.5)
+    background = np.median(stack, axis=0)            # what the scene looks like when nothing moves
+    diffs = [cv2.GaussianBlur(np.abs(fr - background), (5, 5), 1.5) for fr in stack]
     cands = []                                              # (frame, x, y, r, score, motion)
     for fi, (g, small) in enumerate(zip(grays, smalls)):
         for (x, y, r) in find_circles(small, 0.02 * small.shape[1], 0.22 * small.shape[1], 12):
             x, y, r = x / f, y / f, r / f
             ref = grow_circle(cv2.GaussianBlur(g, (3, 3), 1.0), x, y, r, min_score)
             if ref and ref[3] >= min_score:
-                mot = _rim_motion(std_img, ref[0] * f, ref[1] * f, ref[2] * f)
+                mot = _rim_motion(diffs[fi], ref[0] * f, ref[1] * f, ref[2] * f)
                 cands.append((fi, ref[0], ref[1], ref[2], ref[3], mot))
     if not cands:
         return None
@@ -188,7 +189,7 @@ def acquire(grays: list[np.ndarray], min_score: float = 0.45, work_width: int = 
         val = total * (1.0 if rng >= 0.5 * r_med else 0.3) * r_med ** 2
         if val > best_val:
             best, best_val = m, val
-    first = best[np.argmin(best[:, 0])]
+    first = best[np.argmax(best[:, 5] * best[:, 4])]       # the member that moves most clearly
     return float(first[1]), float(first[2]), float(np.median(best[:, 3])), int(first[0])
 
 
@@ -276,7 +277,8 @@ class PlateTracker:
             ref = refine_circle(blur, x / f, y / f, rr / f)
             if ref is None or ref[3] < self.cfg.track_min_score or abs(ref[2] - r) > self.cfg.radius_tol * r:
                 continue
-            dist = np.hypot(ref[0] - self.pos[0], ref[1] - self.pos[1]) / (W * 0.3)
+            # a bar travels vertically, so horizontal offset is penalised much more than vertical
+            dist = abs(ref[0] - self.pos[0]) / (4 * r) + 0.5 * abs(ref[1] - self.pos[1]) / H
             val = ref[3] - dist
             if val > best_val:
                 best, best_val = (ref[0], ref[1], ref[2], ref[3], "wide"), val

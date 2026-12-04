@@ -22,7 +22,7 @@ ROOT = os.path.join(os.path.dirname(__file__), "..")
 sys.path.insert(0, ROOT)
 sys.path.insert(0, os.path.dirname(__file__))
 from make_synthetic import PRESETS, Scenario, render  # noqa: E402
-from validate import compare  # noqa: E402
+from validate import compare, compare_jumps  # noqa: E402
 from vbt.config import Config  # noqa: E402
 from vbt.core.tracker import acquire  # noqa: E402
 from vbt.display import draw_overlay  # noqa: E402
@@ -48,12 +48,25 @@ def random_scenarios(n, base_seed=100):
     return out
 
 
-def run_one(video, cfg, draw=False):
+def jump_scenarios(n, base_seed=700):
+    out = []
+    for i in range(n):
+        r = np.random.default_rng(base_seed + i)
+        out.append(Scenario(name=f"jump{base_seed}_{i:02d}", lift="jump", seed=base_seed + i, fps=[30.0, 60.0, 60.0, 120.0][i % 4],
+                            n_reps=3, rom_m=r.uniform(0.2, 0.4), jump_vto=r.uniform(1.8, 3.0), wobble_m=r.uniform(0.0, 0.004),
+                            brightness=r.uniform(0.6, 1.15), gradient=r.uniform(0, 0.6), noise=r.uniform(2, 7), blur=r.uniform(0.3, 1.0),
+                            yaw_deg=r.uniform(0, 20), clutter=int(r.integers(0, 6)), plate_px=r.uniform(110, 190),
+                            size=(960, 540) if i % 4 != 3 else (640, 360), bg_gray=int(r.integers(100, 170)),
+                            plate_gray=int(r.integers(25, 70)), bg_motion=bool(r.integers(0, 2))))
+    return out
+
+
+def run_one(video, cfg, draw=False, mode="reps"):
     src = FrameSource(video)
     t0 = time.perf_counter()
     seed = acquire(src.sample_gray(40), cfg.acquire_min_score)
     t_acq = time.perf_counter() - t0
-    pipe = Pipeline(cfg)
+    pipe = Pipeline(cfg, mode)
     if seed is None:
         return None, dict(acq=t_acq, fps=0.0, lost=1.0, plate="not found", pipe=pipe)
     pipe.seed(*seed[:3])
@@ -89,10 +102,13 @@ def main():
     ap.add_argument("--report", default=None)
     ap.add_argument("--workers", type=int, default=4)
     ap.add_argument("--seed", type=int, default=100, help="base seed of the random scenarios")
+    ap.add_argument("--jumps", type=int, default=0, help="run N jump scenarios instead of lifts")
     ap.add_argument("--no-presets", action="store_true", help="only the random scenarios (held-out run)")
     a = ap.parse_args()
     os.makedirs(a.videos, exist_ok=True); os.makedirs(a.out, exist_ok=True)
-    scs = ([] if a.no_presets else list(PRESETS.values())) + random_scenarios(a.n_random, a.seed)
+    if a.jumps:
+        return jump_main(a)
+    scs = ([] if a.no_presets else [p for p in PRESETS.values() if p.lift != "jump"]) + random_scenarios(a.n_random, a.seed)
     with cf.ProcessPoolExecutor(a.workers) as ex:
         list(ex.map(job, [(s, a.videos) for s in scs]))
 
@@ -135,6 +151,29 @@ def main():
                         f"{sc.brightness:.2f} | {sc.noise:.0f} | {r['n_true']} | {r['n_pred']}{'' if r['count_ok'] else ' ✗'} | "
                         f"{r['mae']:.3f} | {r['bias']:+.3f} | {r['max_abs']:.3f} | {i['fps']:.0f} |\n")
         print("wrote", a.report)
+
+
+def jump_main(a):
+    from vbt.io.report import write_jumps_csv
+    scs = jump_scenarios(a.jumps)
+    with cf.ProcessPoolExecutor(a.workers) as ex:
+        list(ex.map(job, [(s, a.videos) for s in scs]))
+    cnt_ok, e_all = 0, {}
+    for sc in scs:
+        pipe, info = run_one(os.path.join(a.videos, f"{sc.name}.mp4"), Config(), mode="jump")
+        out = os.path.join(a.out, f"{sc.name}_jumps.csv")
+        write_jumps_csv(out, pipe.jumps.jumps)
+        print(f"\n=== {sc.name} ({sc.fps:.0f} fps, {sc.size[0]}x{sc.size[1]}, plate {sc.plate_px:.0f}px, yaw {sc.yaw_deg:.0f}, noise {sc.noise:.0f}, bright {sc.brightness:.2f}) plate found: {info['plate']}")
+        r = compare_jumps(out, os.path.join(a.videos, f"{sc.name}_truth.csv"))
+        cnt_ok += r["count_ok"]
+        if r["count_ok"]:
+            for k, v in r["errs"].items():
+                e_all.setdefault(k, []).extend(v)
+    print("\n" + "=" * 70)
+    print(f"JUMP COUNT correct on {cnt_ok}/{len(scs)} sets")
+    for k, v in e_all.items():
+        v = np.array(v)
+        print(f"{k:>20}: bias {v.mean():+.3f}  MAE {np.abs(v).mean():.3f}  max {np.abs(v).max():.3f}  (n={len(v)})")
 
 
 if __name__ == "__main__":

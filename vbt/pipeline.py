@@ -14,6 +14,7 @@ from dataclasses import dataclass, field
 import numpy as np
 
 from .config import Config
+from .core.jumps import Jump, JumpDetector
 from .core.reps import Rep, RepDetector
 from .core.scale import ScaleEstimator
 from .core.tracker import Detection, PlateTracker
@@ -24,15 +25,18 @@ class FrameResult:
     t: float
     det: Detection | None
     new_reps: list[Rep] = field(default_factory=list)
+    new_jumps: list[Jump] = field(default_factory=list)
     scale_ready: bool = False
 
 
 class Pipeline:
-    def __init__(self, cfg: Config | None = None):
+    def __init__(self, cfg: Config | None = None, mode: str = "reps"):
         self.cfg = cfg or Config()
+        self.mode = mode                                       # "reps" (lifts) or "jump"
         self.tracker = PlateTracker(self.cfg)
         self.scale = ScaleEstimator(self.cfg.plate_mm, self.cfg.scale_window, self.cfg.min_scale_samples)
         self.reps = RepDetector(self.cfg)
+        self.jumps = JumpDetector(self.cfg)
         self.track: list[tuple[float, float, float]] = []     # (t, x, y) of every detection
         self.n_frames = 0
         self.n_lost = 0
@@ -60,12 +64,17 @@ class Pipeline:
         if mpp is None:
             self._backlog.append((t, det.x, det.y))
             return res
-        for (bt, bx, by) in self._backlog:                   # samples seen before scale was known
-            res.new_reps += self.reps.update(bt, bx, by, mpp)
+        for (bt, bx, by) in self._backlog + [(t, det.x, det.y)]:   # backlog = samples before scale was known
+            if self.mode == "jump":
+                res.new_jumps += self.jumps.update(bt, bx, by, mpp)
+            else:
+                res.new_reps += self.reps.update(bt, bx, by, mpp)
         self._backlog.clear()
-        res.new_reps += self.reps.update(t, det.x, det.y, mpp)
         return res
 
-    def finish(self) -> list[Rep]:
+    def finish(self):
+        """Close anything still open. Returns the final reps (or jumps in jump mode)."""
         mpp = self.scale.m_per_px
-        return [] if mpp is None else self.reps.flush(mpp)
+        if mpp is None:
+            return []
+        return self.jumps.flush(mpp) if self.mode == "jump" else self.reps.flush(mpp)

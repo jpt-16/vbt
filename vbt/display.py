@@ -17,7 +17,7 @@ def _text(img, s, org, scale, color=WHITE, thick=1):
     cv2.putText(img, s, org, FONT, scale, color, thick, cv2.LINE_AA)
 
 
-def draw_overlay(frame, det, path_pts, reps, t, show_secs=4.0, max_prev=6):
+def draw_overlay(frame, det, path_pts, reps, t, show_secs=4.0, max_prev=6, jumps=None):
     """frame: BGR image modified in place and returned. reps: list[Rep] completed so far."""
     H, W = frame.shape[:2]
     k = H / 720.0
@@ -30,6 +30,8 @@ def draw_overlay(frame, det, path_pts, reps, t, show_secs=4.0, max_prev=6):
         cv2.circle(frame, (int(det.x), int(det.y)), int(det.r), (90, 220, 110), max(1, int(2 * k)), cv2.LINE_AA)
         cv2.circle(frame, (int(det.x), int(det.y)), max(3, int(6 * k)), (0, 0, 255), -1, cv2.LINE_AA)
 
+    if jumps is not None:
+        return _jump_panel(frame, jumps, t, k, show_secs, max_prev)
     # panel
     n_prev = min(max(len(reps) - 1, 0), max_prev)
     pw, ph = int(430 * k), int((250 + 26 * n_prev + (24 if n_prev else 0)) * k) if reps else int(80 * k)
@@ -59,5 +61,37 @@ def draw_overlay(frame, det, path_pts, reps, t, show_secs=4.0, max_prev=6):
     for p in reversed(reps[:-1][-max_prev:]):
         y += int(26 * k)
         _text(frame, f"{p.number:<2d}  {p.mean_vel:.2f}  {p.peak_vel:.2f}  {p.rom_cm:3.0f}  {p.vel_loss_pct:3.0f}%",
+              (x0, y), 0.55 * k, GREY)
+    return frame
+
+
+def _jump_panel(frame, jumps, t, k, show_secs, max_prev):
+    n_prev = min(max(len(jumps) - 1, 0), max_prev)
+    pw, ph = int(430 * k), int((250 + 26 * n_prev + (24 if n_prev else 0)) * k) if jumps else int(80 * k)
+    panel = frame[int(12 * k):int(12 * k) + ph, int(12 * k):int(12 * k) + pw]
+    if panel.size:
+        panel[:] = (panel * 0.35).astype(np.uint8)
+    x0, y = int(28 * k), int(48 * k)
+    if not jumps:
+        _text(frame, "Waiting for first jump...", (x0, y + int(20 * k)), 0.8 * k, GREY)
+        return frame
+    j = jumps[-1]
+    _text(frame, f"JUMP {j.number}", (x0, y), 1.5 * k, GREEN if (t - j.t_apex) < show_secs else WHITE, 2)
+    y += int(62 * k)
+    _text(frame, f"{j.rise_cm:.0f}", (x0, y), 2.3 * k, WHITE, 3)
+    _text(frame, "cm rise", (x0 + int(150 * k), y), 0.8 * k, GREY)
+    y += int(44 * k)
+    _text(frame, f"peak vel {j.peak_vel:.2f} m/s", (x0, y), 0.9 * k)
+    y += int(36 * k)
+    _text(frame, f"push mean {j.mean_prop_vel:.2f} m/s", (x0, y), 0.9 * k)
+    y += int(36 * k)
+    _text(frame, f"dip depth {j.depth_cm:.0f} cm", (x0, y), 0.9 * k)
+    y += int(40 * k)
+    if n_prev:
+        cv2.line(frame, (x0, y - int(18 * k)), (x0 + pw - int(40 * k), y - int(18 * k)), GREY, 1)
+        _text(frame, "#   rise  peak  push  dip", (x0, y), 0.5 * k, GREY)
+    for p in reversed(jumps[:-1][-max_prev:]):
+        y += int(26 * k)
+        _text(frame, f"{p.number:<2d}  {p.rise_cm:3.0f}   {p.peak_vel:.2f}  {p.mean_prop_vel:.2f}  {p.depth_cm:3.0f}",
               (x0, y), 0.55 * k, GREY)
     return frame

@@ -22,6 +22,13 @@ class Config:
     smooth_window_s: float = 0.20    # Savitzky-Golay window for position/velocity
     max_gap_s: float = 0.5           # reject a rep if tracking was lost longer than this inside it
 
+    # --- jumps (--mode jump) ---------------------------------------------
+    min_jump_cm: float = 8.0         # reject apexes less than this above the standing level
+    jump_fit_s: float = 0.12         # half-width of the free-fall (parabola) fit around the apex
+    jump_fit_tol_cm: float = 1.5     # max RMS misfit of that fit => "really in free fall"
+    jump_smooth_s: float = 0.12      # smoothing for jump velocities (shorter: jumps are fast)
+    still_cm: float = 1.5            # bar height varies less than this over 0.25 s => standing still
+
     # --- tracking --------------------------------------------------------
     track_min_score: float = 0.35    # min rim support (0..1) to accept a detection while tracking
     scale_min_score: float = 0.40    # min rim support for a detection to feed the plate-size (scale) estimate

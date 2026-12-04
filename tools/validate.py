@@ -73,6 +73,23 @@ def compare(pred_csv, truth_csv, tol=0.05, verbose=True):
     return res
 
 
+def compare_jumps(pred_csv, truth_csv, verbose=True):
+    """Jump files: columns rise_cm, peak_vel_mps, mean_prop_vel_mps, depth_cm (paired by order)."""
+    pred, truth = read_csv(pred_csv), read_csv(truth_csv)
+    n = min(len(pred), len(truth))
+    if n == 0:
+        if verbose: print(f"jump count: truth {len(truth)}, got {len(pred)} -> WRONG")
+        return dict(n_true=len(truth), n_pred=len(pred), count_ok=len(truth) == len(pred), errs={})
+    keys = [("rise_cm", "rise cm"), ("peak_vel_mps", "peak m/s"), ("mean_prop_vel_mps", "push m/s"), ("depth_cm", "dip cm")]
+    errs = {k: [pred[i][k] - truth[i][k] for i in range(n)] for k, _ in keys if k in truth[0] and k in pred[0]}
+    if verbose:
+        for i in range(n):
+            print(f"{i + 1:>3} " + "  ".join(f"{lab} {truth[i][k]:7.2f}->{pred[i][k]:7.2f} ({pred[i][k] - truth[i][k]:+.2f})"
+                                               for k, lab in keys if k in errs))
+        print(f"jump count: truth {len(truth)}, got {len(pred)} -> {'OK' if len(truth) == len(pred) else 'WRONG'}")
+    return dict(n_true=len(truth), n_pred=len(pred), count_ok=len(truth) == len(pred), errs=errs)
+
+
 if __name__ == "__main__":
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("pred", nargs="?"); ap.add_argument("truth", nargs="?")

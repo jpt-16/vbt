@@ -59,6 +59,78 @@ class Scenario:
     rack_moves: bool = True        # unrack / walkout / re-rack segments
     bg_motion: bool = False        # a person walking in the background (non-circular clutter)
     camera_roll_deg: float = 0.0
+    jump_vto: float = 2.6          # lift="jump": takeoff velocity (m/s) of the first jump
+    toe_rise_m: float = 0.05       # lift="jump": bar height gain at takeoff (heel rise)
+
+
+# ------------------------------------------------------------------ jumps
+G = 9.81
+
+
+def _quintic(t0, t1, p0, v0, a0, p1, v1, a1):
+    T = t1 - t0
+
+    def f(t):
+        s = (np.asarray(t, float) - t0) / T
+        return (p0 * (1 - 10 * s**3 + 15 * s**4 - 6 * s**5) + T * v0 * (s - 6 * s**3 + 8 * s**4 - 3 * s**5)
+                + T * T * a0 * (0.5 * s**2 - 1.5 * s**3 + 1.5 * s**4 - 0.5 * s**5)
+                + p1 * (10 * s**3 - 15 * s**4 + 6 * s**5) + T * v1 * (-4 * s**3 + 7 * s**4 - 3 * s**5)
+                + T * T * a1 * (0.5 * s**3 - s**4 + 0.5 * s**5))
+    return f
+
+
+def jump_set(sc: Scenario):
+    """Countermovement jumps with a physically continuous trajectory (acceleration eases to -g at
+    takeoff). Returns y(t) (m, up), total duration and the list of jumps for ground truth."""
+    rng = np.random.default_rng(sc.seed)
+    pieces, jumps, t = [], [], 0.0
+    y_to = sc.toe_rise_m
+    depth = sc.rom_m
+    for i in range(sc.n_reps):
+        vto = sc.jump_vto * (1 - 0.05 * i) * rng.uniform(0.97, 1.03)
+        T = 2 * vto / G
+        t_down, t_bot = t + 1.4, t + 1.4 + 0.55
+        t_to = t_bot + 0.30; t_ld = t_to + T; t_ab = t_ld + 0.30; t_rec = t_ab + 0.6
+        pieces += [(t, t_down, lambda tt: np.zeros_like(tt)),
+                   (t_down, t_bot, _quintic(t_down, t_bot, 0, 0, 0, -depth, 0, 0)),
+                   (t_bot, t_to, _quintic(t_bot, t_to, -depth, 0, 0, y_to, vto, -G)),
+                   (t_to, t_ld, (lambda t0, v: lambda tt: y_to + v * (tt - t0) - 0.5 * G * (tt - t0) ** 2)(t_to, vto)),
+                   (t_ld, t_ab, _quintic(t_ld, t_ab, y_to, -vto, -G, -0.25, 0, 0)),
+                   (t_ab, t_rec, _quintic(t_ab, t_rec, -0.25, 0, 0, 0, 0, 0))]
+        jumps.append((t_down, t_apex := t_to + vto / G, t_to, vto))
+        t = t_rec
+    total = t + 1.2
+    pieces.append((t, total + 1, lambda tt: np.zeros_like(tt)))
+
+    def y(tt):
+        tt = np.asarray(tt, float); out = np.zeros_like(tt)
+        for (a, b, f) in pieces:
+            m = (tt >= a) & (tt < b)
+            if m.any():
+                out[m] = f(tt[m])
+        return out + wobble(sc, tt)
+    return y, total, jumps
+
+
+def jump_truth(sc, y, jumps, cfg: Config | None = None):
+    cfg = cfg or Config()
+    rows = []
+    for n, (t_down, t_apex, t_to, vto) in enumerate(jumps, 1):
+        tt = np.arange(t_down - 0.3, t_apex + 0.05, 0.001)
+        yy = y(tt); v = np.gradient(yy, 0.001); a = np.gradient(v, 0.001)
+        ib = int(np.argmin(yy)); ia = len(tt) - 1
+        ip = ib + int(np.argmax(v[ib:]))
+        s = ip
+        while s > ib and v[s - 1] >= cfg.conc_vel_floor: s -= 1
+        e = ip
+        while e < ia and a[e] > -0.9 * G: e += 1
+        ap = y(np.array([t_apex]))[0]
+        rows.append(dict(rep=n, t_apex_s=round(t_apex, 3), rise_cm=round(ap * 100, 2),
+                         flight_height_cm=round(100 * vto ** 2 / (2 * G), 2),
+                         peak_vel_mps=round(v[ib:].max(), 4),
+                         mean_prop_vel_mps=round((yy[e] - yy[s]) / (tt[e] - tt[s]), 4),
+                         depth_cm=round(-yy[ib] * 100, 2)))
+    return rows
 
 
 # ------------------------------------------------------------------ trajectory
@@ -238,8 +310,15 @@ def render_frame(sc, bg, cx, cy, head_cy, R, person_x=None):
 
 def render(sc: Scenario, out_dir: str):
     rng = np.random.default_rng(sc.seed + 1000)
-    segs, reps, total = build_path(sc)
-    gt = ground_truth(sc, segs, reps)
+    if sc.lift == "jump":
+        yfun, total, jumps = jump_set(sc)
+        segs = [(0, total + 1, 0, 0, 0, 0, 1.0, "move")]
+        gt = jump_truth(sc, yfun, jumps)
+        path_at = lambda segs_, tt: (yfun(tt), np.zeros_like(np.asarray(tt, float)))   # noqa: E731
+    else:
+        segs, reps, total = build_path(sc)
+        gt = ground_truth(sc, segs, reps)
+        path_at = globals()["path_at"]
     W, H = sc.size
     mpp = 0.45 / sc.plate_px
     R = sc.plate_px / 2
@@ -261,7 +340,7 @@ def render(sc: Scenario, out_dir: str):
         for k in range(n_sub):
             tt = (f + (k / max(n_sub - 1, 1) - 0.5) * sc.blur if n_sub > 1 else f) / sc.fps
             y, x = path_at(segs, np.array([max(tt, 0)]))
-            y = y[0] + wobble(sc, tt)
+            y = y[0] + (0.0 if sc.lift == "jump" else wobble(sc, tt))
             cy = y0_px - (y - low) / mpp
             cx = x_base + x[0] / mpp
             px = None
@@ -271,7 +350,7 @@ def render(sc: Scenario, out_dir: str):
             acc = img.astype(np.float32) if acc is None else acc + img
         tt0 = f / sc.fps
         y0_, x0_ = path_at(segs, np.array([tt0]))
-        y0_ = y0_[0] + wobble(sc, tt0)
+        y0_ = y0_[0] + (0.0 if sc.lift == "jump" else wobble(sc, tt0))
         truth_path.append((tt0, x_base + x0_[0] / mpp, y0_px - (y0_ - low) / mpp))
         img = acc / n_sub
         img *= sc.brightness * (1 + sc.flicker * np.sin(2 * np.pi * 0.37 * f + 1.3 * f * f % 6.28))
@@ -305,6 +384,9 @@ PRESETS = {
                                        n_reps=6, rom_m=0.62, up_s=1.4, fatigue=0.18, gradient=0.8,
                                        flicker=0.06, clutter=6, bg_motion=True, plate_px=165.0),
     # D: hard: low res, small plate, strong blur, low contrast plate, camera roll
+    # jump set: loaded jumps with a bar on the back, 60 fps
+    "jump_cmj_60fps": Scenario(name="jump_cmj_60fps", lift="jump", seed=5, fps=60.0, n_reps=3, rom_m=0.30,
+                               jump_vto=2.6, wobble_m=0.002, plate_px=150.0),
     "squat_hard_lowres": Scenario(name="squat_hard_lowres", lift="squat", seed=4, size=(640, 480),
                                   plate_px=80.0, n_reps=5, rom_m=0.45, up_s=0.8, blur=1.0, noise=6.0,
                                   plate_gray=80, bg_gray=120, camera_roll_deg=3.0, brightness=0.8),

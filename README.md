@@ -1,7 +1,7 @@
 # vbt – camera-based barbell velocity tracker (prototype)
 
 Give it a side-on video of a squat, bench or deadlift. It finds the 45 lb (450 mm) plate, uses the plate's
-size as the ruler (no manual measuring), splits the set into reps and reports for each rep:
+size as the ruler (no manual measuring), splits the set into reps (or, with `--mode jump`, jumps) and reports for each rep:
 **mean concentric velocity (m/s), peak velocity (m/s), range of motion (cm), velocity loss vs. rep 1 (%)**.
 Output: a CSV, an annotated video (tracked point, bar path, big per-rep numbers + previous reps), and the
 same numbers printed after each rep. Runs on a laptop CPU, no GPU, nothing is sent over the network, and the
@@ -56,6 +56,32 @@ wrong and every number is wrong** (use `--init`).
 Rejected candidates are listed in the console with the reason (e.g. `rejected t=1.4-1.9s: ROM too small (ROM 7 cm)`
 for the unrack). Unit tests for wobble, re-rack, horizontal walk, short jerks and bottom pauses are in `tests/test_reps.py`.
 Plain-text list of every setting: `python -m vbt --help`, or `vbt/config.py`.
+
+## Jump mode (`--mode jump`)
+```bash
+python -m vbt jumps.mp4 --mode jump          # -> out/jumps_jumps.csv + annotated video, prints each jump
+```
+For countermovement / loaded jumps (e.g. jump squats with the bar on your back) where the **plate is visible and
+tracked**, per jump you get: **rise (cm)**, **peak velocity**, **mean push velocity** (start of the push to takeoff, m/s)
+and **dip depth (cm)**. A jump is only counted if the bar is in free fall around its apex (a parabola with
+curvature ≈ −g fits), so squat reps, re-racks and bounces are rejected. Thresholds: `min_jump_cm`, `jump_fit_s`,
+`jump_fit_tol_cm`, `jump_smooth_s`, `still_cm` (all in `vbt/config.py` / `--help`).
+
+* **"Rise" is not the same number a flight-time jump mat or app reports.** It is the apex height above your standing
+  level and so *includes the heel/toe rise at takeoff* (typically 3–8 cm). Flight-time height would be roughly
+  rise − heel rise.
+* I deliberately do **not** report flight-time height: from one tracked point the takeoff instant is ambiguous
+  (acceleration eases into free fall instead of snapping), and in simulation a window-based flight time overestimated
+  height by up to ~10 cm. A foot/ground signal (pose tracking of the feet) is needed for that.
+* **Bodyweight jumps with no bar/plate in view are not supported yet** (there is no plate to track or to give the scale).
+  Options: wear/hold a plate, or add body-pose tracking (a next step).
+* Use 60 fps or better for jumps (240 fps slo-mo is even better); film from the side, whole jump in frame.
+
+Measured (synthetic, `python tools/run_benchmark.py --jumps 8 --videos videos`; 8 videos × 3 jumps, 30/60/120 fps, noise, yaw, clutter):
+jump count correct on **8/8 sets**; rise bias −0.13 cm, MAE 0.54 cm, worst 1.9 cm; peak velocity MAE 0.073 m/s
+(worst 0.30); mean push velocity bias +0.13 m/s (MAE 0.13, worst 0.35 – the "push ends" point is blurry at 30 fps);
+dip depth MAE 0.69 cm. Trajectory-only physics sim (`python tools/jump_eval.py`, 30–240 fps, 16–52 cm flight height):
+rise error ≤ 0.3 cm everywhere. Like everything above this is simulated; truth uses the same definitions as the code.
 
 ## How to record good test video
 * **Camera**: exactly side-on, i.e. the lens axis perpendicular to the bar and level with the plate (roughly mid-height of the bar's travel). Tripod or something that cannot move. Landscape orientation.
